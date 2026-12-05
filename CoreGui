@@ -1,42 +1,125 @@
--- FULL FEATURED NEON HUB
-local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/Library.lua"))()
-local Window = Library:CreateWindow({Title = "★ PREMIUM MARU HUB ★", Center = true, AutoShow = true, Size = UDim2.fromOffset(500, 350)})
+local P, RS, WS, CG, R = game:GetService("Players"), game:GetService("ReplicatedStorage"), game:GetService("Workspace"), game:GetService("CoreGui"), game:GetService("RunService")
+local lp, act = P.LocalPlayer, RS:WaitForChild("Mech"):WaitForChild("Remotes"):WaitForChild("MechAction")
+local uid = tostring(lp.UserId)
+local CFG = { On = false, Cool = true, HitSpread = 1.6, MinD = 0.13, MaxD = 0.17, Dist = 48, Styles = { "hammer", "uppercut" } }
+local hand, idx, mech = false, 1, nil
 
--- การตั้งค่าขอบไฟรุ้ง (Rainbow Border)
-local ThemeManager = loadstring(game:HttpGet("https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/addons/ThemeManager.lua"))()
-Library.KeybindFrame.Visible = true
+local function isMine(m)
+	if not (m and m:IsA("Model") and m.Parent) then return false end
+	if tostring(m:GetAttribute("Pilot") or "") == uid or tostring(m:GetAttribute("Owner") or "") == uid or m.Name:find(uid) or m.Name:find(lp.Name) then return true end
+	local s = m:FindFirstChild("PilotSeat", true)
+	return s and s:IsA("Seat") and s.Occupant and s.Occupant.Parent == lp.Character
+end
 
--- Tabs
-local MainTab = Window:AddTab("Main")
-local FarmTab = Window:AddTab("Farming")
+local function getMech()
+	if mech and isMine(mech) then return mech end
+	mech = nil
+	local f = WS:FindFirstChild("Mechs")
+	if not f then return nil end
+	for _, m in ipairs(f:GetChildren()) do
+		if isMine(m) then mech = m return m end
+	end
+end
 
--- หน้า Main (ฟังก์ชันปรับแต่ง)
-local MainBox = MainTab:AddLeftGroupbox("Settings")
-MainBox:AddSlider("FlyHeight", {Text = "Fly Height", Min = 0, Max = 500, Default = 235})
-MainBox:AddToggle("WaterProof", {Text = "Anti Water Damage", Default = true})
+local function cool(m)
+	if not (CFG.Cool and m and m.Parent) then return end
+	pcall(function()
+		for k, v in pairs(m:GetAttributes()) do
+			local n = tostring(k):lower()
+			if n:find("heat") or n:find("overheat") then m:SetAttribute(k, type(v) == "number" and 0 or false) end
+		end
+		for _, o in ipairs(m:GetDescendants()) do
+			if (o:IsA("NumberValue") or o:IsA("IntValue")) and (o.Name:lower():find("heat") or o.Name:lower():find("overheat")) then o.Value = 0 end
+		end
+	end)
+end
 
--- หน้า Farming (ระบบฟาร์ม)
-local FarmBox = FarmTab:AddLeftGroupbox("Auto Farm")
-FarmBox:AddToggle("FarmToggle", {Text = "ACTIVE FARMING", Default = false, Callback = function(s)
-    _G.AutoFarmActive = s
-    if s then task.spawn(function()
-        local TweenService = game:GetService("TweenService")
-        local Root = game:GetService("Players").LocalPlayer.Character.HumanoidRootPart
-        local Points = {Vector3.new(-66, 56, 1372), Vector3.new(-65, 15, 8798), Vector3.new(-53, -355, 9492)}
-        while _G.AutoFarmActive do
-            for _, pos in pairs(Points) do
-                if not _G.AutoFarmActive then break end
-                local tween = TweenService:Create(Root, TweenInfo.new(50, Enum.EasingStyle.Linear), {CFrame = CFrame.new(pos)})
-                tween:Play()
-                tween.Completed:Wait()
-            end
-        end
-    end) end
-end})
+local function getTarget(m)
+	local root = m and (m.PrimaryPart or m:FindFirstChild("PilotSeat") or m:FindFirstChildWhichIsA("BasePart", true))
+	local hrp = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+	local orig = (root and root.Position) or (hrp and hrp.Position)
+	local f = WS:FindFirstChild("Mechs")
+	if not (orig and f) then return nil end
+	local best, score = nil, math.huge
+	for _, e in ipairs(f:GetChildren()) do
+		if e:IsA("Model") and e ~= m and e.Parent then
+			for _, p in ipairs(e:GetDescendants()) do
+				if p:IsA("MeshPart") then
+					local d = (p.Position - orig).Magnitude
+					if d <= CFG.Dist then
+						local b = (p.Name == "Cabin" and -20) or (p.Name == "Glass" and -16) or (p.Name:find("Pelvis") and -10) or 0
+						if d + b < score then score = d + b; best = p end
+					end
+				end
+			end
+		end
+	end
+	return best
+end
 
--- ปรับแต่งธีมให้สวย (Dark + Blue + Rainbow)
-Library:SetTheme("Midnight")
-Library.AccentColor = Color3.fromRGB(0, 150, 255)
-ThemeManager:SetLibrary(Library)
-ThemeManager:ApplyToGroupbox(MainBox)
-ThemeManager:ApplyToGroupbox(FarmBox)
+lp.CharacterAdded:Connect(function() mech = nil end)
+do
+	local f = WS:FindFirstChild("Mechs")
+	if f then f.ChildRemoved:Connect(function(c) if c == mech then mech = nil end end) end
+	local old = CG:FindFirstChild("HeavyMechMiniUI")
+	if old then old:Destroy() end
+end
+
+local sg = Instance.new("ScreenGui", CG)
+sg.Name, sg.ResetOnSpawn = "HeavyMechMiniUI", false
+
+local btn = Instance.new("TextButton", sg)
+btn.Size, btn.Position = UDim2.new(0, 160, 0, 38), UDim2.new(0.5, -80, 0.04, 0)
+btn.BackgroundColor3, btn.TextColor3, btn.TextSize, btn.Font, btn.Text = Color3.fromRGB(145, 35, 45), Color3.new(1, 1, 1), 13, Enum.Font.GothamBold, "PUNCH MAX: OFF"
+Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 10)
+
+local stroke = Instance.new("UIStroke", btn)
+stroke.Thickness, stroke.Color, stroke.ApplyStrokeMode = 2.4, Color3.new(1, 1, 1), Enum.ApplyStrokeMode.Border
+
+local grad = Instance.new("UIGradient", stroke)
+grad.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 0, 90)),
+	ColorSequenceKeypoint.new(0.2, Color3.fromRGB(255, 160, 0)),
+	ColorSequenceKeypoint.new(0.4, Color3.fromRGB(255, 235, 0)),
+	ColorSequenceKeypoint.new(0.6, Color3.fromRGB(0, 255, 140)),
+	ColorSequenceKeypoint.new(0.8, Color3.fromRGB(0, 175, 255)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(165, 70, 255))
+})
+
+local ang = 0
+local conn = R.RenderStepped:Connect(function(dt)
+	if not sg.Parent then conn:Disconnect() return end
+	ang = (ang + dt * 150) % 360
+	grad.Rotation = ang
+end)
+
+btn.MouseButton1Click:Connect(function()
+	CFG.On = not CFG.On
+	btn.Text = CFG.On and "PUNCH MAX: ON" or "PUNCH MAX: OFF"
+	btn.BackgroundColor3 = CFG.On and Color3.fromRGB(20, 130, 80) or Color3.fromRGB(145, 35, 45)
+	stroke.Thickness = CFG.On and 3 or 2.4
+end)
+
+task.spawn(function()
+	while sg.Parent do
+		if CFG.On then
+			local m = getMech()
+			if m then
+				cool(m)
+				pcall(function()
+					local t = getTarget(m)
+					if t then
+						hand = not hand
+						local h, s, sp = hand and "R" or "L", CFG.Styles[idx], CFG.HitSpread
+						idx = (idx % #CFG.Styles) + 1
+						local j = Vector3.new((math.random() - 0.5) * sp, (math.random() - 0.5) * sp, (math.random() - 0.5) * sp)
+						act:FireServer("swing", h, s)
+						task.wait(0.04)
+						act:FireServer("punch", h, t, t.Position + j, s)
+					end
+				end)
+			end
+		end
+		task.wait(CFG.MinD + math.random() * (CFG.MaxD - CFG.MinD))
+	end
+end)
