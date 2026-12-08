@@ -1,35 +1,89 @@
-local P, RS, WS, CG, R = game:GetService("Players"), game:GetService("ReplicatedStorage"), game:GetService("Workspace"), game:GetService("CoreGui"), game:GetService("RunService")
-local lp, act = P.LocalPlayer, RS:WaitForChild("Mech"):WaitForChild("Remotes"):WaitForChild("MechAction")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local lp = Players.LocalPlayer
+local playerGui = lp:WaitForChild("PlayerGui")
 local uid = tostring(lp.UserId)
-local CFG = { On = false, Cool = true, HitSpread = 1.6, MinD = 0.13, MaxD = 0.17, Dist = 48, Styles = { "hammer", "uppercut" } }
+
+local act = ReplicatedStorage:WaitForChild("Mech"):WaitForChild("Remotes"):WaitForChild("MechAction")
+
+local CFG = {
+	On = false,
+	Cool = true,
+	HitSpread = 1.6,
+	MinD = 0.13,
+	MaxD = 0.17,
+	Dist = 48,
+	Styles = { "hammer", "uppercut" }
+}
+
 local hand, idx, mech = false, 1, nil
+local lastFireClock = 0
+
+local function tween(obj, info, props)
+	local tw = TweenService:Create(obj, info, props)
+	tw:Play()
+	return tw
+end
+
+local openInfo = TweenInfo.new(0.40, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local closeInfo = TweenInfo.new(0.34, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
+local btnInfo = TweenInfo.new(0.18, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
 
 local function isMine(m)
-	if not (m and m:IsA("Model") and m.Parent) then return false end
-	if tostring(m:GetAttribute("Pilot") or "") == uid or tostring(m:GetAttribute("Owner") or "") == uid or m.Name:find(uid) or m.Name:find(lp.Name) then return true end
+	if not (m and m:IsA("Model") and m.Parent) then
+		return false
+	end
+	if tostring(m:GetAttribute("Pilot") or "") == uid
+		or tostring(m:GetAttribute("Owner") or "") == uid
+		or m.Name:find(uid, 1, true)
+		or m.Name:find(lp.Name, 1, true) then
+		return true
+	end
 	local s = m:FindFirstChild("PilotSeat", true)
 	return s and s:IsA("Seat") and s.Occupant and s.Occupant.Parent == lp.Character
 end
 
 local function getMech()
-	if mech and isMine(mech) then return mech end
-	mech = nil
-	local f = WS:FindFirstChild("Mechs")
-	if not f then return nil end
-	for _, m in ipairs(f:GetChildren()) do
-		if isMine(m) then mech = m return m end
+	if mech and isMine(mech) then
+		return mech
 	end
+	mech = nil
+	local f = Workspace:FindFirstChild("Mechs")
+	if not f then
+		return nil
+	end
+	for _, m in ipairs(f:GetChildren()) do
+		if isMine(m) then
+			mech = m
+			return m
+		end
+	end
+	return nil
 end
 
 local function cool(m)
-	if not (CFG.Cool and m and m.Parent) then return end
+	if not (CFG.Cool and m and m.Parent) then
+		return
+	end
 	pcall(function()
 		for k, v in pairs(m:GetAttributes()) do
 			local n = tostring(k):lower()
-			if n:find("heat") or n:find("overheat") then m:SetAttribute(k, type(v) == "number" and 0 or false) end
+			if n:find("heat", 1, true) or n:find("overheat", 1, true) then
+				m:SetAttribute(k, type(v) == "number" and 0 or false)
+			end
 		end
 		for _, o in ipairs(m:GetDescendants()) do
-			if (o:IsA("NumberValue") or o:IsA("IntValue")) and (o.Name:lower():find("heat") or o.Name:lower():find("overheat")) then o.Value = 0 end
+			if (o:IsA("NumberValue") or o:IsA("IntValue")) then
+				local n = o.Name:lower()
+				if n:find("heat", 1, true) or n:find("overheat", 1, true) then
+					o.Value = 0
+				end
+			end
 		end
 	end)
 end
@@ -38,8 +92,10 @@ local function getTarget(m)
 	local root = m and (m.PrimaryPart or m:FindFirstChild("PilotSeat") or m:FindFirstChildWhichIsA("BasePart", true))
 	local hrp = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
 	local orig = (root and root.Position) or (hrp and hrp.Position)
-	local f = WS:FindFirstChild("Mechs")
-	if not (orig and f) then return nil end
+	local f = Workspace:FindFirstChild("Mechs")
+	if not (orig and f) then
+		return nil
+	end
 	local best, score = nil, math.huge
 	for _, e in ipairs(f:GetChildren()) do
 		if e:IsA("Model") and e ~= m and e.Parent then
@@ -47,8 +103,14 @@ local function getTarget(m)
 				if p:IsA("MeshPart") then
 					local d = (p.Position - orig).Magnitude
 					if d <= CFG.Dist then
-						local b = (p.Name == "Cabin" and -20) or (p.Name == "Glass" and -16) or (p.Name:find("Pelvis") and -10) or 0
-						if d + b < score then score = d + b; best = p end
+						local b = (p.Name == "Cabin" and -20)
+							or (p.Name == "Glass" and -16)
+							or (p.Name:find("Pelvis", 1, true) and -10)
+							or 0
+						if d + b < score then
+							score = d + b
+							best = p
+						end
 					end
 				end
 			end
@@ -57,52 +119,284 @@ local function getTarget(m)
 	return best
 end
 
-lp.CharacterAdded:Connect(function() mech = nil end)
-do
-	local f = WS:FindFirstChild("Mechs")
-	if f then f.ChildRemoved:Connect(function(c) if c == mech then mech = nil end end) end
-	local old = CG:FindFirstChild("HeavyMechMiniUI")
-	if old then old:Destroy() end
+-- ล้าง UI เก่าถ้ามี แล้วสร้างใหม่แบบไม่หายตอนเกิดใหม่
+local GUI_NAME = "HeavyMechMergedUI"
+local oldGui = playerGui:FindFirstChild(GUI_NAME)
+if oldGui then
+	oldGui:Destroy()
 end
 
-local sg = Instance.new("ScreenGui", CG)
-sg.Name, sg.ResetOnSpawn = "HeavyMechMiniUI", false
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = GUI_NAME
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.IgnoreGuiInset = true
+screenGui.Parent = playerGui
 
-local btn = Instance.new("TextButton", sg)
-btn.Size, btn.Position = UDim2.new(0, 160, 0, 38), UDim2.new(0.5, -80, 0.04, 0)
-btn.BackgroundColor3, btn.TextColor3, btn.TextSize, btn.Font, btn.Text = Color3.fromRGB(145, 35, 45), Color3.new(1, 1, 1), 13, Enum.Font.GothamBold, "PUNCH MAX: OFF"
-Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 10)
-
-local stroke = Instance.new("UIStroke", btn)
-stroke.Thickness, stroke.Color, stroke.ApplyStrokeMode = 2.4, Color3.new(1, 1, 1), Enum.ApplyStrokeMode.Border
-
-local grad = Instance.new("UIGradient", stroke)
-grad.Color = ColorSequence.new({
-	ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 0, 90)),
-	ColorSequenceKeypoint.new(0.2, Color3.fromRGB(255, 160, 0)),
-	ColorSequenceKeypoint.new(0.4, Color3.fromRGB(255, 235, 0)),
-	ColorSequenceKeypoint.new(0.6, Color3.fromRGB(0, 255, 140)),
-	ColorSequenceKeypoint.new(0.8, Color3.fromRGB(0, 175, 255)),
-	ColorSequenceKeypoint.new(1, Color3.fromRGB(165, 70, 255))
+local rgbSeq = ColorSequence.new({
+	ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 0, 90)),
+	ColorSequenceKeypoint.new(0.20, Color3.fromRGB(255, 160, 0)),
+	ColorSequenceKeypoint.new(0.40, Color3.fromRGB(255, 235, 0)),
+	ColorSequenceKeypoint.new(0.60, Color3.fromRGB(0, 255, 140)),
+	ColorSequenceKeypoint.new(0.80, Color3.fromRGB(0, 175, 255)),
+	ColorSequenceKeypoint.new(1.00, Color3.fromRGB(165, 70, 255))
 })
 
-local ang = 0
-local conn = R.RenderStepped:Connect(function(dt)
-	if not sg.Parent then conn:Disconnect() return end
-	ang = (ang + dt * 150) % 360
-	grad.Rotation = ang
-end)
+local function addRgbEdge(parent, thick, trans)
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = thick or 2.2
+	stroke.Transparency = trans or 0.08
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Color = Color3.new(1, 1, 1)
+	stroke.Parent = parent
 
-btn.MouseButton1Click:Connect(function()
+	local grad = Instance.new("UIGradient")
+	grad.Color = rgbSeq
+	grad.Rotation = 0
+	grad.Parent = stroke
+
+	return stroke, grad
+end
+
+-- ปุ่มลอยติดหน้าจอเสมอ (ลากย้ายได้ด้วย)
+local floatBtn = Instance.new("TextButton")
+floatBtn.Name = "FloatToggleBtn"
+floatBtn.Size = UDim2.fromOffset(116, 36)
+floatBtn.Position = UDim2.fromOffset(16, 74)
+floatBtn.BackgroundColor3 = Color3.fromRGB(18, 19, 25)
+floatBtn.BackgroundTransparency = 0.08
+floatBtn.TextColor3 = Color3.new(1, 1, 1)
+floatBtn.Text = "PUNCH UI"
+floatBtn.Font = Enum.Font.GothamBold
+floatBtn.TextSize = 12
+floatBtn.BorderSizePixel = 0
+floatBtn.Active = true
+floatBtn.Parent = screenGui
+Instance.new("UICorner", floatBtn).CornerRadius = UDim.new(0, 11)
+local _, floatGrad = addRgbEdge(floatBtn, 2.0, 0.1)
+
+-- หน้าต่างหลักแบบสดๆ ลากย้ายได้ที่หัวแผง
+local panel = Instance.new("Frame")
+panel.Name = "MainPanel"
+panel.Size = UDim2.fromOffset(250, 156)
+panel.Position = UDim2.fromOffset(144, 74)
+panel.BackgroundColor3 = Color3.fromRGB(18, 19, 25)
+panel.BackgroundTransparency = 0.08
+panel.BorderSizePixel = 0
+panel.Active = true
+panel.Parent = screenGui
+Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 14)
+local panelStroke, panelGrad = addRgbEdge(panel, 2.4, 0.08)
+
+local panelScale = Instance.new("UIScale", panel)
+panelScale.Scale = 1
+
+local header = Instance.new("Frame")
+header.Name = "DragHeader"
+header.Size = UDim2.new(1, 0, 0, 36)
+header.BackgroundColor3 = Color3.fromRGB(27, 29, 38)
+header.BackgroundTransparency = 0.15
+header.BorderSizePixel = 0
+header.Active = true
+header.Parent = panel
+Instance.new("UICorner", header).CornerRadius = UDim.new(0, 14)
+
+local titleLbl = Instance.new("TextLabel")
+titleLbl.Size = UDim2.new(1, -60, 1, 0)
+titleLbl.Position = UDim2.fromOffset(12, 0)
+titleLbl.BackgroundTransparency = 1
+titleLbl.TextColor3 = Color3.fromRGB(248, 250, 255)
+titleLbl.Text = "MECH PUNCH • DRAG"
+titleLbl.Font = Enum.Font.GothamBold
+titleLbl.TextSize = 12
+titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+titleLbl.Parent = header
+
+local hideBtn = Instance.new("TextButton")
+hideBtn.Size = UDim2.fromOffset(24, 24)
+hideBtn.Position = UDim2.new(1, -34, 0.5, -12)
+hideBtn.BackgroundColor3 = Color3.new(1, 1, 1)
+hideBtn.BackgroundTransparency = 0.88
+hideBtn.TextColor3 = Color3.fromRGB(240, 242, 250)
+hideBtn.Text = "—"
+hideBtn.Font = Enum.Font.GothamBold
+hideBtn.TextSize = 14
+hideBtn.BorderSizePixel = 0
+hideBtn.Parent = header
+Instance.new("UICorner", hideBtn).CornerRadius = UDim.new(0, 7)
+
+local punchBtn = Instance.new("TextButton")
+punchBtn.Size = UDim2.new(1, -24, 0, 42)
+punchBtn.Position = UDim2.fromOffset(12, 46)
+punchBtn.BackgroundColor3 = Color3.fromRGB(145, 35, 45)
+punchBtn.TextColor3 = Color3.new(1, 1, 1)
+punchBtn.Text = "PUNCH MAX: OFF"
+punchBtn.Font = Enum.Font.GothamBold
+punchBtn.TextSize = 13
+punchBtn.BorderSizePixel = 0
+punchBtn.Parent = panel
+Instance.new("UICorner", punchBtn).CornerRadius = UDim.new(0, 10)
+
+local statusLbl = Instance.new("TextLabel")
+statusLbl.Size = UDim2.new(1, -24, 0, 52)
+statusLbl.Position = UDim2.fromOffset(12, 96)
+statusLbl.BackgroundTransparency = 1
+statusLbl.TextColor3 = Color3.fromRGB(178, 186, 204)
+statusLbl.Text = "ลากหัวแผงเพื่อย้ายตำแหน่งได้ • ระบบพร้อม"
+statusLbl.Font = Enum.Font.Gotham
+statusLbl.TextSize = 11
+statusLbl.TextWrapped = true
+statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+statusLbl.TextYAlignment = Enum.TextYAlignment.Top
+statusLbl.Parent = panel
+
+local function syncButtonState()
+	punchBtn.Text = CFG.On and "PUNCH MAX: ON" or "PUNCH MAX: OFF"
+	punchBtn.BackgroundColor3 = CFG.On and Color3.fromRGB(20, 130, 80) or Color3.fromRGB(145, 35, 45)
+	panelStroke.Thickness = CFG.On and 3 or 2.4
+end
+
+punchBtn.MouseButton1Click:Connect(function()
 	CFG.On = not CFG.On
-	btn.Text = CFG.On and "PUNCH MAX: ON" or "PUNCH MAX: OFF"
-	btn.BackgroundColor3 = CFG.On and Color3.fromRGB(20, 130, 80) or Color3.fromRGB(145, 35, 45)
-	stroke.Thickness = CFG.On and 3 or 2.4
+	syncButtonState()
+	statusLbl.Text = CFG.On and "กำลังรันโหมดต่อย/สลับท่า + เคลียร์ค่าความร้อน" or "หยุดโหมดต่อยแล้ว"
 end)
 
-task.spawn(function()
-	while sg.Parent do
-		if CFG.On then
+-- ฟังก์ชันช่วยลากย้าย UI ได้ทั้งเมาส์และทัชสกรีนแบบไม่กระตุก
+local function makeDraggable(handle, target)
+	local dragging = false
+	local activeInput = nil
+	local dragStart = nil
+	local startPos = nil
+
+	handle.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			activeInput = input
+			dragStart = input.Position
+			startPos = target.Position
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end)
+
+	handle.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			activeInput = input
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and input == activeInput and dragStart and startPos then
+			local delta = input.Position - dragStart
+			target.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + delta.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+end
+
+makeDraggable(header, panel)
+makeDraggable(floatBtn, floatBtn)
+
+-- พับ / กางหน้าต่าง
+local isOpen = true
+local panelBusy = false
+local restPos = panel.Position
+
+local function setOpen(openState)
+	if panelBusy or isOpen == openState then
+		return
+	end
+	panelBusy = true
+	isOpen = openState
+
+	if openState then
+		restPos = panel.Position
+		panel.Position = UDim2.new(restPos.X.Scale, restPos.X.Offset, restPos.Y.Scale, restPos.Y.Offset + 10)
+		panel.BackgroundTransparency = 0.65
+		panelScale.Scale = 0.94
+		panel.Visible = true
+		tween(panel, openInfo, { Position = restPos, BackgroundTransparency = 0.08 })
+		tween(panelScale, openInfo, { Scale = 1 })
+		task.wait(0.41)
+	else
+		restPos = panel.Position
+		tween(panel, closeInfo, {
+			Position = UDim2.new(restPos.X.Scale, restPos.X.Offset, restPos.Y.Scale, restPos.Y.Offset + 8),
+			BackgroundTransparency = 0.75
+		})
+		tween(panelScale, closeInfo, { Scale = 0.94 })
+		task.wait(0.35)
+		panel.Visible = false
+		panel.Position = restPos
+		panel.BackgroundTransparency = 0.08
+		panelScale.Scale = 1
+	end
+
+	panelBusy = false
+end
+
+hideBtn.MouseButton1Click:Connect(function()
+	setOpen(false)
+end)
+
+floatBtn.MouseButton1Click:Connect(function()
+	tween(floatBtn, btnInfo, { BackgroundColor3 = Color3.fromRGB(32, 35, 45) })
+	task.delay(0.14, function()
+		if floatBtn and floatBtn.Parent then
+			tween(floatBtn, btnInfo, { BackgroundColor3 = Color3.fromRGB(18, 19, 25) })
+		end
+	end)
+	setOpen(not isOpen)
+end)
+
+-- รีเฟรชตัวละคร/หุ่นตอนเกิดใหม่และกัน UI หาย
+do
+	local f = Workspace:FindFirstChild("Mechs")
+	if f then
+		f.ChildRemoved:Connect(function(c)
+			if c == mech then
+				mech = nil
+			end
+		end)
+	end
+end
+
+lp.CharacterAdded:Connect(function()
+	mech = nil
+	if screenGui.Parent ~= playerGui then
+		screenGui.Parent = playerGui
+	end
+	statusLbl.Text = "เกิดใหม่แล้ว • UI ยังอยู่ครบและพร้อมใช้งาน"
+end)
+
+-- หมุนขอบไฟ RGB และรันลูปจังหวะโจมตี
+local ang = 0
+local conn
+conn = RunService.RenderStepped:Connect(function(dt)
+	if not screenGui.Parent then
+		if conn then
+			conn:Disconnect()
+		end
+		return
+	end
+
+	ang = (ang + dt * 150) % 360
+	panelGrad.Rotation = ang
+	floatGrad.Rotation = ang
+
+	if CFG.On then
+		local delaySec = CFG.MinD + math.random() * (CFG.MaxD - CFG.MinD)
+		local now = os.clock()
+		if now - lastFireClock >= delaySec then
+			lastFireClock = now
 			local m = getMech()
 			if m then
 				cool(m)
@@ -112,14 +406,22 @@ task.spawn(function()
 						hand = not hand
 						local h, s, sp = hand and "R" or "L", CFG.Styles[idx], CFG.HitSpread
 						idx = (idx % #CFG.Styles) + 1
-						local j = Vector3.new((math.random() - 0.5) * sp, (math.random() - 0.5) * sp, (math.random() - 0.5) * sp)
+						local j = Vector3.new(
+							(math.random() - 0.5) * sp,
+							(math.random() - 0.5) * sp,
+							(math.random() - 0.5) * sp
+						)
 						act:FireServer("swing", h, s)
-						task.wait(0.04)
-						act:FireServer("punch", h, t, t.Position + j, s)
+						task.delay(0.04, function()
+							if CFG.On and t and t.Parent then
+								pcall(function()
+									act:FireServer("punch", h, t, t.Position + j, s)
+								end)
+							end
+						end)
 					end
 				end)
 			end
 		end
-		task.wait(CFG.MinD + math.random() * (CFG.MaxD - CFG.MinD))
 	end
 end)
