@@ -14,15 +14,16 @@ local act = ReplicatedStorage:WaitForChild("Mech"):WaitForChild("Remotes"):WaitF
 local CFG = {
 	On = false,
 	Cool = true,
-	HitSpread = 1.6,
-	MinD = 0.13,
-	MaxD = 0.17,
+	ChargeDelay = 0.04, -- เวลาหน่วงระหว่าง swing -> punch (ยิ่งน้อยยิ่งปล่อยไว ระวังลิมิตเซิร์ฟเวอร์)
+	HitSpread = 1.2,
+	MinD = 0.12,
+	MaxD = 0.16,
 	Dist = 48,
 	Styles = { "hammer", "uppercut" }
 }
 
 local hand, idx, mech = false, 1, nil
-local lastFireClock = 0
+local lastCycleClock = 0
 
 local function tween(obj, info, props)
 	local tw = TweenService:Create(obj, info, props)
@@ -119,8 +120,8 @@ local function getTarget(m)
 	return best
 end
 
--- ล้าง UI เก่าถ้ามี แล้วสร้างใหม่แบบไม่หายตอนเกิดใหม่
-local GUI_NAME = "HeavyMechMergedUI"
+-- สร้าง UI บน PlayerGui ไม่หายตอนเกิดใหม่
+local GUI_NAME = "MechChargePaceUI"
 local oldGui = playerGui:FindFirstChild(GUI_NAME)
 if oldGui then
 	oldGui:Destroy()
@@ -154,19 +155,18 @@ local function addRgbEdge(parent, thick, trans)
 	grad.Color = rgbSeq
 	grad.Rotation = 0
 	grad.Parent = stroke
-
 	return stroke, grad
 end
 
--- ปุ่มลอยติดหน้าจอเสมอ (ลากย้ายได้ด้วย)
+-- ปุ่มลอยติดหน้าจอเสมอ (ลากย้ายได้)
 local floatBtn = Instance.new("TextButton")
 floatBtn.Name = "FloatToggleBtn"
-floatBtn.Size = UDim2.fromOffset(116, 36)
+floatBtn.Size = UDim2.fromOffset(118, 36)
 floatBtn.Position = UDim2.fromOffset(16, 74)
 floatBtn.BackgroundColor3 = Color3.fromRGB(18, 19, 25)
 floatBtn.BackgroundTransparency = 0.08
 floatBtn.TextColor3 = Color3.new(1, 1, 1)
-floatBtn.Text = "PUNCH UI"
+floatBtn.Text = "CHARGE UI"
 floatBtn.Font = Enum.Font.GothamBold
 floatBtn.TextSize = 12
 floatBtn.BorderSizePixel = 0
@@ -178,8 +178,8 @@ local _, floatGrad = addRgbEdge(floatBtn, 2.0, 0.1)
 -- หน้าต่างหลักแบบสดๆ ลากย้ายได้ที่หัวแผง
 local panel = Instance.new("Frame")
 panel.Name = "MainPanel"
-panel.Size = UDim2.fromOffset(250, 156)
-panel.Position = UDim2.fromOffset(144, 74)
+panel.Size = UDim2.fromOffset(274, 206)
+panel.Position = UDim2.fromOffset(146, 74)
 panel.BackgroundColor3 = Color3.fromRGB(18, 19, 25)
 panel.BackgroundTransparency = 0.08
 panel.BorderSizePixel = 0
@@ -206,7 +206,7 @@ titleLbl.Size = UDim2.new(1, -60, 1, 0)
 titleLbl.Position = UDim2.fromOffset(12, 0)
 titleLbl.BackgroundTransparency = 1
 titleLbl.TextColor3 = Color3.fromRGB(248, 250, 255)
-titleLbl.Text = "MECH PUNCH • DRAG"
+titleLbl.Text = "FAST CHARGE • DRAG"
 titleLbl.Font = Enum.Font.GothamBold
 titleLbl.TextSize = 12
 titleLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -225,12 +225,56 @@ hideBtn.BorderSizePixel = 0
 hideBtn.Parent = header
 Instance.new("UICorner", hideBtn).CornerRadius = UDim.new(0, 7)
 
+local chargeRow = Instance.new("Frame")
+chargeRow.Size = UDim2.new(1, -24, 0, 38)
+chargeRow.Position = UDim2.fromOffset(12, 44)
+chargeRow.BackgroundColor3 = Color3.fromRGB(28, 30, 39)
+chargeRow.BackgroundTransparency = 0.15
+chargeRow.BorderSizePixel = 0
+chargeRow.Parent = panel
+Instance.new("UICorner", chargeRow).CornerRadius = UDim.new(0, 9)
+
+local chargeLbl = Instance.new("TextLabel")
+chargeLbl.Size = UDim2.new(1, -118, 1, 0)
+chargeLbl.Position = UDim2.fromOffset(10, 0)
+chargeLbl.BackgroundTransparency = 1
+chargeLbl.TextColor3 = Color3.fromRGB(242, 246, 255)
+chargeLbl.Text = "หน่วงชาร์จ: 0.04s"
+chargeLbl.Font = Enum.Font.GothamSemibold
+chargeLbl.TextSize = 11.5
+chargeLbl.TextXAlignment = Enum.TextXAlignment.Left
+chargeLbl.Parent = chargeRow
+
+local slowerChargeBtn = Instance.new("TextButton")
+slowerChargeBtn.Size = UDim2.fromOffset(48, 26)
+slowerChargeBtn.Position = UDim2.new(1, -106, 0.5, -13)
+slowerChargeBtn.BackgroundColor3 = Color3.fromRGB(48, 52, 66)
+slowerChargeBtn.TextColor3 = Color3.new(1, 1, 1)
+slowerChargeBtn.Text = "หน่วง+"
+slowerChargeBtn.Font = Enum.Font.GothamBold
+slowerChargeBtn.TextSize = 11
+slowerChargeBtn.BorderSizePixel = 0
+slowerChargeBtn.Parent = chargeRow
+Instance.new("UICorner", slowerChargeBtn).CornerRadius = UDim.new(0, 7)
+
+local fasterChargeBtn = Instance.new("TextButton")
+fasterChargeBtn.Size = UDim2.fromOffset(48, 26)
+fasterChargeBtn.Position = UDim2.new(1, -54, 0.5, -13)
+fasterChargeBtn.BackgroundColor3 = Color3.fromRGB(45, 130, 255)
+fasterChargeBtn.TextColor3 = Color3.new(1, 1, 1)
+fasterChargeBtn.Text = "ไวขึ้น"
+fasterChargeBtn.Font = Enum.Font.GothamBold
+fasterChargeBtn.TextSize = 11
+fasterChargeBtn.BorderSizePixel = 0
+fasterChargeBtn.Parent = chargeRow
+Instance.new("UICorner", fasterChargeBtn).CornerRadius = UDim.new(0, 7)
+
 local punchBtn = Instance.new("TextButton")
-punchBtn.Size = UDim2.new(1, -24, 0, 42)
-punchBtn.Position = UDim2.fromOffset(12, 46)
+punchBtn.Size = UDim2.new(1, -24, 0, 40)
+punchBtn.Position = UDim2.fromOffset(12, 90)
 punchBtn.BackgroundColor3 = Color3.fromRGB(145, 35, 45)
 punchBtn.TextColor3 = Color3.new(1, 1, 1)
-punchBtn.Text = "PUNCH MAX: OFF"
+punchBtn.Text = "FAST PUNCH: OFF"
 punchBtn.Font = Enum.Font.GothamBold
 punchBtn.TextSize = 13
 punchBtn.BorderSizePixel = 0
@@ -238,20 +282,34 @@ punchBtn.Parent = panel
 Instance.new("UICorner", punchBtn).CornerRadius = UDim.new(0, 10)
 
 local statusLbl = Instance.new("TextLabel")
-statusLbl.Size = UDim2.new(1, -24, 0, 52)
-statusLbl.Position = UDim2.fromOffset(12, 96)
+statusLbl.Size = UDim2.new(1, -24, 0, 62)
+statusLbl.Position = UDim2.fromOffset(12, 136)
 statusLbl.BackgroundTransparency = 1
-statusLbl.TextColor3 = Color3.fromRGB(178, 186, 204)
-statusLbl.Text = "ลากหัวแผงเพื่อย้ายตำแหน่งได้ • ระบบพร้อม"
+statusLbl.TextColor3 = Color3.fromRGB(180, 188, 206)
+statusLbl.Text = "หมายเหตุ: ดาเมจจริงคุมฝั่ง Server แก้ทะลุขีดจำกัดจาก Client ไม่ได้ • ปรับได้เฉพาะจังหวะชาร์จ/ปล่อย"
 statusLbl.Font = Enum.Font.Gotham
-statusLbl.TextSize = 11
+statusLbl.TextSize = 10.5
 statusLbl.TextWrapped = true
 statusLbl.TextXAlignment = Enum.TextXAlignment.Left
 statusLbl.TextYAlignment = Enum.TextYAlignment.Top
 statusLbl.Parent = panel
 
+local function refreshChargeText()
+	chargeLbl.Text = string.format("หน่วงชาร์จ: %.2fs", CFG.ChargeDelay)
+end
+
+slowerChargeBtn.MouseButton1Click:Connect(function()
+	CFG.ChargeDelay = math.min(0.25, CFG.ChargeDelay + 0.02)
+	refreshChargeText()
+end)
+
+fasterChargeBtn.MouseButton1Click:Connect(function()
+	CFG.ChargeDelay = math.max(0.01, CFG.ChargeDelay - 0.01)
+	refreshChargeText()
+end)
+
 local function syncButtonState()
-	punchBtn.Text = CFG.On and "PUNCH MAX: ON" or "PUNCH MAX: OFF"
+	punchBtn.Text = CFG.On and "FAST PUNCH: ON" or "FAST PUNCH: OFF"
 	punchBtn.BackgroundColor3 = CFG.On and Color3.fromRGB(20, 130, 80) or Color3.fromRGB(145, 35, 45)
 	panelStroke.Thickness = CFG.On and 3 or 2.4
 end
@@ -259,10 +317,9 @@ end
 punchBtn.MouseButton1Click:Connect(function()
 	CFG.On = not CFG.On
 	syncButtonState()
-	statusLbl.Text = CFG.On and "กำลังรันโหมดต่อย/สลับท่า + เคลียร์ค่าความร้อน" or "หยุดโหมดต่อยแล้ว"
+	statusLbl.Text = CFG.On and ("กำลังรันจังหวะชาร์จ/ปล่อย " .. string.format("%.2fs", CFG.ChargeDelay) .. " + เคลียร์ความร้อน") or "หยุดโหมดแล้ว"
 end)
 
--- ฟังก์ชันช่วยลากย้าย UI ได้ทั้งเมาส์และทัชสกรีนแบบไม่กระตุก
 local function makeDraggable(handle, target)
 	local dragging = false
 	local activeInput = nil
@@ -305,7 +362,6 @@ end
 makeDraggable(header, panel)
 makeDraggable(floatBtn, floatBtn)
 
--- พับ / กางหน้าต่าง
 local isOpen = true
 local panelBusy = false
 local restPos = panel.Position
@@ -357,7 +413,6 @@ floatBtn.MouseButton1Click:Connect(function()
 	setOpen(not isOpen)
 end)
 
--- รีเฟรชตัวละคร/หุ่นตอนเกิดใหม่และกัน UI หาย
 do
 	local f = Workspace:FindFirstChild("Mechs")
 	if f then
@@ -377,7 +432,6 @@ lp.CharacterAdded:Connect(function()
 	statusLbl.Text = "เกิดใหม่แล้ว • UI ยังอยู่ครบและพร้อมใช้งาน"
 end)
 
--- หมุนขอบไฟ RGB และรันลูปจังหวะโจมตี
 local ang = 0
 local conn
 conn = RunService.RenderStepped:Connect(function(dt)
@@ -393,10 +447,10 @@ conn = RunService.RenderStepped:Connect(function(dt)
 	floatGrad.Rotation = ang
 
 	if CFG.On then
-		local delaySec = CFG.MinD + math.random() * (CFG.MaxD - CFG.MinD)
+		local pacing = CFG.MinD + math.random() * (CFG.MaxD - CFG.MinD)
 		local now = os.clock()
-		if now - lastFireClock >= delaySec then
-			lastFireClock = now
+		if now - lastCycleClock >= pacing then
+			lastCycleClock = now
 			local m = getMech()
 			if m then
 				cool(m)
@@ -412,7 +466,7 @@ conn = RunService.RenderStepped:Connect(function(dt)
 							(math.random() - 0.5) * sp
 						)
 						act:FireServer("swing", h, s)
-						task.delay(0.04, function()
+						task.delay(CFG.ChargeDelay, function()
 							if CFG.On and t and t.Parent then
 								pcall(function()
 									act:FireServer("punch", h, t, t.Position + j, s)
